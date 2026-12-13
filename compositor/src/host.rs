@@ -200,6 +200,9 @@ pub enum SurfaceEvent {
         pressed: bool,
         repeat_count: u32,
     },
+    /// The physical keyboard's layout as an XKB keymap; None for the
+    /// default `us` one. Ordered with `HardwareKey` on purpose.
+    KeyboardLayout { keymap: Option<String> },
     /// Reserve a host for a launcher tap; answers the activation token.
     ReserveLaunch {
         launch_id: ActivityId,

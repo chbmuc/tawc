@@ -122,6 +122,12 @@ pub fn android_to_evdev(android: i32) -> Option<u32> {
         76 => 53,                  // KEYCODE_SLASH          -> KEY_SLASH
         55 => 51,                  // KEYCODE_COMMA          -> KEY_COMMA
         56 => 52,                  // KEYCODE_PERIOD         -> KEY_DOT
+        // Android layouts remap physical keys to these (German's `<>|` is
+        // PLUS, UK's `#~` is POUND). Each Android keycode needs its own
+        // evdev code, since the keymap gives every key its characters
+        // ([`xkb_keymap`]); KEY_RO is otherwise unused.
+        81 => 86,                  // KEYCODE_PLUS           -> KEY_102ND
+        18 => 89,                  // KEYCODE_POUND          -> KEY_RO
 
         // Numpad
         144 => 82,                 // KEYCODE_NUMPAD_0       -> KEY_KP0
@@ -145,4 +151,185 @@ pub fn android_to_evdev(android: i32) -> Option<u32> {
 
         _ => return None,
     })
+}
+
+/// `KeyCharacterMap.COMBINING_ACCENT`: the value is a dead key; the low
+/// bits are Android's spacing accent (`ACCENT_*` in KeyCharacterMap.java).
+pub const ANDROID_COMBINING_ACCENT: u32 = 0x8000_0000;
+
+/// What one Android key types per its `KeyCharacterMap`: plain, Shift,
+/// AltGr (right Alt), Shift+AltGr. 0 is nothing.
+pub struct AndroidKey {
+    pub keycode: i32,
+    pub chars: [u32; 4],
+}
+
+/// An XKB keymap (text v1) whose printable keys type what the Android
+/// layout makes them type; everything else is the default `us` keymap's.
+/// Keys are placed by [`android_to_evdev`], the same table key events
+/// go through, so a keycode always lands on its own characters. `name`
+/// turns a Unicode scalar into a keysym name (xkbcommon at runtime).
+pub fn xkb_keymap(keys: &[AndroidKey], name: impl Fn(u32) -> Option<String>) -> String {
+    let mut lines = Vec::new();
+    let mut altgr = false;
+    for key in keys {
+        let Some(xkb_name) = android_to_evdev(key.keycode).and_then(xkb_key_name) else {
+            continue;
+        };
+        let syms: Vec<Option<String>> = key.chars.iter().map(|&c| keysym(c, &name)).collect();
+        if syms[0].is_none() {
+            continue;
+        }
+        let four = syms[2].is_some() || syms[3].is_some();
+        altgr |= four;
+        let alpha = is_case_pair(key.chars[0], key.chars[1]);
+        let ty = match (four, alpha) {
+            (false, false) => "TWO_LEVEL",
+            (false, true) => "ALPHABETIC",
+            (true, false) => "FOUR_LEVEL",
+            (true, true) => "FOUR_LEVEL_SEMIALPHABETIC",
+        };
+        let levels = if four { 4 } else { 2 };
+        let list = syms[..levels]
+            .iter()
+            .map(|s| s.as_deref().unwrap_or("NoSymbol"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        lines.push(format!(
+            "        override key <{xkb_name}> {{ type= \"{ty}\", symbols[Group1]= [ {list} ] }};"
+        ));
+    }
+    let level3 = if altgr { "+level3(ralt_switch)" } else { "" };
+    format!(
+        "xkb_keymap {{\n\
+         \x20   xkb_keycodes {{ include \"evdev+aliases(qwerty)\" }};\n\
+         \x20   xkb_types {{ include \"complete\" }};\n\
+         \x20   xkb_compat {{ include \"complete\" }};\n\
+         \x20   xkb_symbols {{\n\
+         \x20       include \"pc+us+inet(evdev){level3}\"\n\
+         {}\n\
+         \x20   }};\n\
+         }};\n",
+        lines.join("\n"),
+    )
+}
+
+/// XKB name of a printable key's evdev code (xkeyboard-config's evdev
+/// keycodes); None for keys the generated keymap leaves alone.
+fn xkb_key_name(evdev: u32) -> Option<String> {
+    let (row, first) = match evdev {
+        2..=13 => ("AE", 2),
+        16..=27 => ("AD", 16),
+        30..=40 => ("AC", 30),
+        44..=53 => ("AB", 44),
+        41 => return Some("TLDE".into()),
+        43 => return Some("BKSL".into()),
+        86 => return Some("LSGT".into()),
+        89 => return Some("AB11".into()),
+        _ => return None,
+    };
+    Some(format!("{row}{:02}", evdev - first + 1))
+}
+
+/// Keysym name for an Android `KeyCharacterMap.get` value.
+fn keysym(value: u32, name: &impl Fn(u32) -> Option<String>) -> Option<String> {
+    if value == 0 {
+        return None;
+    }
+    if value & ANDROID_COMBINING_ACCENT != 0 {
+        let accent = value & !ANDROID_COMBINING_ACCENT;
+        return dead_key(accent).map(str::to_owned).or_else(|| name(accent));
+    }
+    if value < 0x20 || (0x7f..0xa0).contains(&value) {
+        return None;
+    }
+    name(value)
+}
+
+/// XKB dead keysym for Android's spacing accent of a dead key.
+fn dead_key(accent: u32) -> Option<&'static str> {
+    Some(match accent {
+        0xb4 | 0x27 => "dead_acute",
+        0x2cb | 0x60 => "dead_grave",
+        0x2c6 | 0x5e => "dead_circumflex",
+        0x2dc | 0x7e => "dead_tilde",
+        0xa8 | 0x22 => "dead_diaeresis",
+        0xaf => "dead_macron",
+        0x2d8 => "dead_breve",
+        0x2d9 => "dead_abovedot",
+        0x2da => "dead_abovering",
+        0x2dd => "dead_doubleacute",
+        0x2c7 => "dead_caron",
+        0xb8 => "dead_cedilla",
+        0x2db => "dead_ogonek",
+        0x2c0 => "dead_hook",
+        0x2e => "dead_belowdot",
+        0x2cd => "dead_belowmacron",
+        0x2d => "dead_stroke",
+        0x1fbd => "dead_psili",
+        0x2bd => "dead_dasia",
+        _ => return None,
+    })
+}
+
+/// A lowercase letter over its uppercase form: Caps Lock applies.
+fn is_case_pair(lower: u32, upper: u32) -> bool {
+    if (lower | upper) & ANDROID_COMBINING_ACCENT != 0 {
+        return false;
+    }
+    let (Some(l), Some(u)) = (char::from_u32(lower), char::from_u32(upper)) else {
+        return false;
+    };
+    let mut up = l.to_uppercase();
+    l.is_lowercase() && up.next() == Some(u) && up.next().is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn name(c: u32) -> Option<String> {
+        Some(format!("U{c:04X}"))
+    }
+
+    #[test]
+    fn german_keys() {
+        let keys = [
+            AndroidKey { keycode: 45, chars: ['q' as u32, 'Q' as u32, '@' as u32, '@' as u32] },
+            AndroidKey { keycode: 76, chars: [0xdf, '?' as u32, '\\' as u32, '\\' as u32] },
+            AndroidKey { keycode: 74, chars: [0xf6, 0xd6, 0, 0] },
+            AndroidKey { keycode: 68, chars: [0x2c6 | ANDROID_COMBINING_ACCENT, 0xb0, 0, 0] },
+            AndroidKey { keycode: 81, chars: ['<' as u32, '>' as u32, '|' as u32, '|' as u32] },
+            // Unmapped keycode and a key with no base character: skipped.
+            AndroidKey { keycode: 17, chars: ['*' as u32, 0, 0, 0] },
+            AndroidKey { keycode: 29, chars: [0, 'A' as u32, 0, 0] },
+        ];
+        let km = xkb_keymap(&keys, name);
+        assert!(km.contains("include \"pc+us+inet(evdev)+level3(ralt_switch)\""), "{km}");
+        assert!(km.contains(
+            "override key <AD01> { type= \"FOUR_LEVEL_SEMIALPHABETIC\", symbols[Group1]= [ U0071, U0051, U0040, U0040 ] };"
+        ), "{km}");
+        assert!(km.contains("override key <AB10> { type= \"FOUR_LEVEL\", symbols[Group1]= [ U00DF, U003F, U005C, U005C ] };"), "{km}");
+        assert!(km.contains("override key <AC10> { type= \"ALPHABETIC\", symbols[Group1]= [ U00F6, U00D6 ] };"), "{km}");
+        assert!(km.contains("override key <TLDE> { type= \"TWO_LEVEL\", symbols[Group1]= [ dead_circumflex, U00B0 ] };"), "{km}");
+        assert!(km.contains("override key <LSGT> {"), "{km}");
+        assert_eq!(km.matches("override key").count(), 5, "{km}");
+    }
+
+    #[test]
+    fn no_altgr_keeps_right_alt() {
+        let keys = [AndroidKey { keycode: 29, chars: ['a' as u32, 'A' as u32, 0, 0] }];
+        let km = xkb_keymap(&keys, name);
+        assert!(km.contains("include \"pc+us+inet(evdev)\""), "{km}");
+    }
+
+    #[test]
+    fn key_names() {
+        assert_eq!(xkb_key_name(2).as_deref(), Some("AE01"));
+        assert_eq!(xkb_key_name(13).as_deref(), Some("AE12"));
+        assert_eq!(xkb_key_name(16).as_deref(), Some("AD01"));
+        assert_eq!(xkb_key_name(40).as_deref(), Some("AC11"));
+        assert_eq!(xkb_key_name(53).as_deref(), Some("AB10"));
+        assert_eq!(xkb_key_name(57), None);
+    }
 }

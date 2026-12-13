@@ -5,6 +5,7 @@ import me.phie.tawc.dev.DevActivityTracker
 import me.phie.tawc.dev.ExecBroker
 import me.phie.tawc.dev.HomeActions
 import me.phie.tawc.dev.InputActions
+import me.phie.tawc.dev.KeyboardActions
 import me.phie.tawc.dev.RemoteActions
 import me.phie.tawc.dev.SessionActions
 import me.phie.tawc.dev.SettingsActions
@@ -39,5 +40,6 @@ internal object DevHooks {
         LauncherActions.registerAll()
         HomeActions.registerAll()
         RemoteActions.registerAll()
+        KeyboardActions.registerAll()
     }
 }

@@ -15,7 +15,7 @@ use smithay::reexports::wayland_server::Resource;
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState, TouchSlot};
 use smithay::desktop::{PopupManager, Window, WindowSurfaceType};
 use smithay::desktop::PopupUngrabStrategy;
-use smithay::input::keyboard::{FilterResult, Keycode};
+use smithay::input::keyboard::{FilterResult, Keycode, XkbConfig};
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, MotionEvent as PointerMotionEvent,
 };
@@ -1586,6 +1586,19 @@ fn handle_surface_event(
         }
         SurfaceEvent::HardwareKey { activity_id, evdev_keycode, pressed, repeat_count } => {
             handle_hardware_key(data, &activity_id, evdev_keycode, pressed, repeat_count);
+        }
+        SurfaceEvent::KeyboardLayout { keymap } => {
+            if let Some(keyboard) = data.seat.get_keyboard() {
+                let android = keymap.is_some();
+                let result = match keymap {
+                    Some(keymap) => keyboard.set_keymap_from_string(data, keymap),
+                    None => keyboard.set_xkb_config(data, XkbConfig::default()),
+                };
+                match result {
+                    Ok(()) => info!("keyboard layout: {}", if android { "from Android" } else { "us" }),
+                    Err(e) => warn!("keyboard layout rejected: {e:?}"),
+                }
+            }
         }
         SurfaceEvent::ReserveLaunch { launch_id, desktop_id, pointer_emulation, response } => {
             let _ = response.send(data.reserve_launch(launch_id, desktop_id, pointer_emulation));

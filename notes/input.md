@@ -316,10 +316,45 @@ The `hardware-key` broker action calls the Activity directly and skips the
 IME stage; `text_input::test_injected_keys_bypass_ime` uses
 `input keyevent` to go through real dispatch with the device's IME.
 
+### Keyboard layout
+
+Android's physical-keyboard layout (Settings, per keyboard) only changes
+what Android-side text sees: Android remaps some physical keys to other
+keycodes (German: scancode 21 → `Z`, 86 → `PLUS`) and gives each keycode
+its characters in the device's `KeyCharacterMap`. Wayland clients get an
+XKB keymap instead, so `KeyboardLayoutWatcher` (started with the
+compositor, next to `MouseWatcher`) reads the physical keyboard's KCM —
+for every keycode, what it types plain, with Shift, AltGr (right Alt) and
+Shift+AltGr, dead keys included — and `nativeSetKeyboardLayout` hands it
+to `keymap::xkb_keymap`, which writes it over the default `us` keymap's
+printable keys (`override key <AC10> { type= ..., [ odiaeresis,
+Odiaeresis ] }`, placed by the same `android_to_evdev` table key events
+use, so the two always agree). AltGr levels add `level3(ralt_switch)`.
+The keymap goes out on the surface channel, ordered before the keys
+typed with it. The watcher follows the physical keyboard last typed on
+(re-reading it on `onInputDeviceChanged`, which is how a layout change in
+Settings arrives) and goes back to `us` when none is attached; virtual
+devices and IME keys never switch it. Caps Lock follows XKB's types, not
+Android's per-layout `capslock:` rules. Each Android keycode has its own
+evdev code: `PLUS` (the ISO `<>` key in 35 of Android's 50 layouts) is
+KEY_102ND and `POUND` (UK/Latvian `#`) the otherwise unused KEY_RO.
+Host tests: `rustc --edition 2021 --test compositor/src/keymap.rs`.
+The debug broker's `keyboard-layout` prints what a physical keyboard's
+layout remaps (`getKeyCodeForKeyLocation`) and types, without key presses.
+
+**Esc sent as Back.** Some layouts (Xiaomi's tablet keyboard) remap the
+Esc key to `KEYCODE_BACK`. `hardwareKeyCode` sends a Back with scan code
+`KEY_ESC` from a non-virtual device as Escape; other Backs stay Back.
+That only works because `CompositorActivity` opts out of predictive back
+(`android:enableOnBackInvokedCallback="false"`): with an
+`OnBackInvokedCallback`, Android 16+ (seen on Android 17) gives Back to
+the callback and never delivers the key to the window.
+
 ## Android Back Button
 
 `CompositorActivity` consumes Android Back for active Wayland windows and
-forwards it to Rust via `nativeOnBackPressed(activityId)`. The compositor
+forwards it to Rust via `nativeOnBackPressed(activityId)`, from
+`onBackPressed` (predictive back is off for it; see "Esc sent as Back"). The compositor
 decides from Wayland state, in this order:
 
 1. If the host has an active grabbing `xdg_popup`, dismiss only the topmost

@@ -232,6 +232,12 @@ object NativeBridge {
         eventTime: Long,
     )
 
+    /** The physical keyboard's layout for the compositor's XKB keymap:
+     *  `[keycode, plain, shift, altgr, shift+altgr]` groups of
+     *  `KeyCharacterMap.get` values; empty for the default `us` keymap.
+     *  Pushed by [KeyboardLayoutWatcher]. */
+    external fun nativeSetKeyboardLayout(keys: IntArray)
+
     /** Tell the compositor whether any mouse-class InputDevice is attached.
      *  Drives one of the two reasons the seat advertises `wl_pointer`.
      *  Pushed by [MouseWatcher]. */

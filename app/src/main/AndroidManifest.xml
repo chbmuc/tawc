@@ -83,7 +83,9 @@
              reverse-JNI spawnActivity callback in NativeBridge.kt and a
              launcher tap's splash (CompositorActivity.launchIntent), both
              explicit Intents with the URI as data — no intent-filter or
-             exported needed.
+             exported needed. Predictive back is off so Back arrives as a
+             key: a keyboard's Esc that its layout sends as Back must
+             reach the window as Escape (notes/input.md "Esc sent as Back").
              See notes/multi-activity.md. -->
         <activity
             android:name=".compositor.CompositorActivity"
@@ -92,7 +94,8 @@
             android:documentLaunchMode="intoExisting"
             android:taskAffinity=""
             android:configChanges="orientation|screenSize|keyboardHidden"
-            android:windowSoftInputMode="stateHidden|adjustResize" />
+            android:windowSoftInputMode="stateHidden|adjustResize"
+            android:enableOnBackInvokedCallback="false" />
 
         <service
             android:name=".compositor.CompositorService"

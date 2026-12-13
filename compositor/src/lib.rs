@@ -5,7 +5,7 @@ use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
 use jni::JNIEnv;
-use jni::objects::{GlobalRef, JClass, JObject, JObjectArray, JString, JValue};
+use jni::objects::{GlobalRef, JClass, JIntArray, JObject, JObjectArray, JString, JValue};
 use jni::sys::{jboolean, jint, jlong, jobject};
 use jni::JavaVM;
 use log::info;
@@ -778,6 +778,38 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnHardwar
         repeat_count: repeat_count.max(0) as u32,
     });
     1
+}
+
+/// The physical keyboard's Android layout, as `[keycode, plain, shift,
+/// altgr, shift+altgr]` groups from its `KeyCharacterMap`; empty for the
+/// default `us` keymap. Sent on the surface channel, so it lands before
+/// the keys typed with it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeSetKeyboardLayout(
+    env: JNIEnv,
+    _class: JClass,
+    keys: JIntArray,
+) {
+    let len = env.get_array_length(&keys).unwrap_or(0).max(0) as usize;
+    let mut raw = vec![0i32; len];
+    if env.get_int_array_region(&keys, 0, &mut raw).is_err() {
+        return;
+    }
+    let keymap = (!raw.is_empty()).then(|| {
+        let keys: Vec<keymap::AndroidKey> = raw
+            .chunks_exact(5)
+            .map(|k| keymap::AndroidKey {
+                keycode: k[0],
+                chars: [k[1] as u32, k[2] as u32, k[3] as u32, k[4] as u32],
+            })
+            .collect();
+        keymap::xkb_keymap(&keys, |c| {
+            use smithay::input::keyboard::xkb;
+            let sym = xkb::utf32_to_keysym(c);
+            (sym.raw() != 0).then(|| xkb::keysym_get_name(sym))
+        })
+    });
+    host::send_surface_event(SurfaceEvent::KeyboardLayout { keymap });
 }
 
 // ---------------------------------------------------------------------------

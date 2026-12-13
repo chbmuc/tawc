@@ -17,6 +17,7 @@ import android.system.Os
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
+import android.view.KeyEvent
 import me.phie.tawc.AppPaths
 import me.phie.tawc.BuildConfig
 import me.phie.tawc.session.Hold
@@ -59,6 +60,7 @@ class CompositorService : Service() {
      *  Activity: it is one process-wide fact, and the compositor outlives
      *  every Activity. */
     private var mouseWatcher: MouseWatcher? = null
+    private var keyboardLayoutWatcher: KeyboardLayoutWatcher? = null
 
     val openWindows: StateFlow<List<OpenWindow>> = windowRegistry.windows
 
@@ -108,6 +110,13 @@ class CompositorService : Service() {
         // drop it as an unchanged value.
         mouseWatcher?.stop()
         mouseWatcher = MouseWatcher(this).also { it.start() }
+        keyboardLayoutWatcher?.stop()
+        keyboardLayoutWatcher = KeyboardLayoutWatcher(this).also { it.start() }
+    }
+
+    /** A hardware key is about to go to the compositor. */
+    fun onHardwareKey(event: KeyEvent) {
+        keyboardLayoutWatcher?.onKey(event)
     }
 
     /** Full panel size of the default display, in physical pixels.
@@ -159,6 +168,8 @@ class CompositorService : Service() {
     private fun compositorStopped() {
         mouseWatcher?.stop()
         mouseWatcher = null
+        keyboardLayoutWatcher?.stop()
+        keyboardLayoutWatcher = null
         windowRegistry.clear()
         finishCompositorActivities()
         hold?.release()
