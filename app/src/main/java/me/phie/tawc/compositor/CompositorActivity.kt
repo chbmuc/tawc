@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -365,6 +366,14 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         if (ic.targetsView(surfaceView)) {
             ic.updateFromCompositor(text, selStart, selEnd, authoritative)
         }
+    }
+
+    /** Configuration changes include a keyboard cover folding away or back
+     *  (`keyboardHidden`): re-ask, so the on-screen keyboard follows it
+     *  ([physicalKeyboardInUse]). */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (initialized && hasWindowFocus()) NativeBridge.replayPendingKeyboardForActivity(activityId, this)
     }
 
     internal fun showKeyboardFromCompositor() {

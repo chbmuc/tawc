@@ -1,5 +1,8 @@
 package me.phie.tawc.compositor
 
+import android.content.Context
+import android.content.res.Configuration
+import android.provider.Settings
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -25,7 +28,8 @@ interface ImeOutput {
     /** Notify the IME of new selection / composing region. */
     fun updateSelection(view: View, selStart: Int, selEnd: Int, composingStart: Int, composingEnd: Int)
 
-    /** Show the soft keyboard for [view]. */
+    /** Show the soft keyboard for [view] (production: hide it instead
+     *  while a physical keyboard is in use, [physicalKeyboardInUse]). */
     fun showSoftInput(view: View)
 
     /** Hide the soft keyboard attached to [view]. */
@@ -39,8 +43,8 @@ interface ImeOutput {
 /**
  * Production [ImeOutput]. Looks up the system [InputMethodManager] from
  * the view's context at every call (cheap — `getSystemService` is cached
- * per context) and forwards directly. Identical behavior to the original
- * inline calls.
+ * per context) and forwards directly, except that [showSoftInput] keeps
+ * the IME hidden while a physical keyboard is in use.
  */
 object RealImeOutput : ImeOutput {
     override fun updateSelection(view: View, selStart: Int, selEnd: Int, composingStart: Int, composingEnd: Int) {
@@ -49,8 +53,14 @@ object RealImeOutput : ImeOutput {
     }
 
     override fun showSoftInput(view: View) {
-        view.context.getSystemService(InputMethodManager::class.java)
-            ?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        val imm = view.context.getSystemService(InputMethodManager::class.java) ?: return
+        // Typing goes to the physical keyboard; shown, the IME would only
+        // add its toolbar over the window.
+        if (physicalKeyboardInUse(view.context)) {
+            imm.hideSoftInputFromWindow(view.windowToken, 0)
+        } else {
+            imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     override fun hideSoftInput(view: View) {
@@ -61,5 +71,25 @@ object RealImeOutput : ImeOutput {
     override fun restartInput(view: View) {
         view.context.getSystemService(InputMethodManager::class.java)
             ?.restartInput(view)
+    }
+}
+
+/**
+ * A physical keyboard is attached and not folded away, and Android's "show
+ * on-screen keyboard" while one is active (`show_ime_with_hard_keyboard`)
+ * is off. [CompositorActivity] re-asks on configuration changes, so
+ * folding a keyboard cover away brings the on-screen keyboard back.
+ */
+internal fun physicalKeyboardInUse(context: Context): Boolean {
+    val config = context.resources.configuration
+    if (config.keyboard != Configuration.KEYBOARD_QWERTY ||
+        config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_NO
+    ) {
+        return false
+    }
+    return try {
+        Settings.Secure.getInt(context.contentResolver, "show_ime_with_hard_keyboard", 0) == 0
+    } catch (_: SecurityException) {
+        true
     }
 }

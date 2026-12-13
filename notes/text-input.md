@@ -165,6 +165,15 @@ With `fullEditor=true`, `mFallbackMode=false`, so `sendCurrentText()` is a no-op
 - When the focused text input instance is enabled and has a host Activity:
   `onShowKeyboard(activityId)` → matching Activity's
   `InputMethodManager.showSoftInput()`.
+- Not while a physical keyboard is in use (`Configuration.keyboard` is
+  QWERTY and `hardKeyboardHidden` NO, and Android's "show on-screen
+  keyboard" with it, `show_ime_with_hard_keyboard`, is off): then
+  `RealImeOutput.showSoftInput` hides the IME instead, since keys go
+  pre-IME anyway and a shown IME only adds its toolbar (MIUI's IME shows
+  one despite `SHOW_IMPLICIT`). `CompositorActivity.onConfigurationChanged`
+  replays the pending show, so folding a keyboard cover away brings the
+  on-screen keyboard back. `RecordingImeOutput` (tests) doesn't apply
+  this, so text-input tests still bind on a hardware-keyboard emulator.
 - When that target disappears or disables text input:
   `onHideKeyboard(activityId)` → matching Activity's
   `InputMethodManager.hideSoftInputFromWindow()`.
