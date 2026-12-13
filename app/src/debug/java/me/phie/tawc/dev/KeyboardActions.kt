@@ -1,6 +1,7 @@
 package me.phie.tawc.dev
 
 import android.hardware.input.InputManager
+import android.os.Build
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -36,10 +37,13 @@ internal object KeyboardActions {
             if (keyboards.isEmpty()) ctx.out("no physical keyboard")
             for (device in keyboards) {
                 ctx.out("device ${device.id} '${device.name}'")
-                for (loc in 1..KeyEvent.getMaxKeyCode()) {
-                    val mapped = device.getKeyCodeForKeyLocation(loc)
-                    if (mapped != loc && mapped != KeyEvent.KEYCODE_UNKNOWN) {
-                        ctx.out("  remap ${name(loc)} -> ${name(mapped)}")
+                // getKeyCodeForKeyLocation is API 34+.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    for (loc in 1..KeyEvent.getMaxKeyCode()) {
+                        val mapped = device.getKeyCodeForKeyLocation(loc)
+                        if (mapped != loc && mapped != KeyEvent.KEYCODE_UNKNOWN) {
+                            ctx.out("  remap ${name(loc)} -> ${name(mapped)}")
+                        }
                     }
                 }
                 val keys = KeyboardLayoutWatcher.describe(device.keyCharacterMap)
