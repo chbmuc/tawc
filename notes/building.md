@@ -82,6 +82,13 @@ That line covers the `libhybris,cpu` graphics set. The gfxstream and
 libhybris-zink backends additionally need `bindgen` and the Mesa/sysroot
 tooling described below; `proot` builds its own talloc.
 
+Debug builds (all four graphics backends, proot) need a few more on Debian:
+`apt install gawk flex python3-mako python3-yaml python3-packaging` plus
+`rustup target add aarch64-unknown-linux-gnu` and `cargo install bindgen-cli`.
+`gawk` is for proot's `loader-info.awk` (`strtonum`; Debian's default `awk`
+is mawk); the rest is Mesa's. Arch's `base-devel` covers `gawk`/`flex`; there
+it is `python-mako python-yaml python-packaging`.
+
 JDK 26 is **not** supported for running this Gradle build — Gradle 8.12's
 embedded Kotlin stack crashes while parsing Java version `26.0.1`. The repo
 pins the Gradle daemon to Java 21 in `gradle/gradle-daemon-jvm.properties`, so
